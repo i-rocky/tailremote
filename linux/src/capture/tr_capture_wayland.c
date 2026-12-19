@@ -675,7 +675,6 @@ bool tr_capture_open_wayland(tr_capture_t *cap) {
     wl_display_roundtrip(cap->dpy); /* wl_output.name and mode events */
 
     if (!cap->shm || !cap->screencopy_mgr) {
-        fprintf(stderr, "[capture] compositor missing wl_shm or zwlr_screencopy_manager_v1\n");
         tr_capture_close_wayland(cap);
         return false;
     }

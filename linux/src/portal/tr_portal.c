@@ -447,7 +447,8 @@ static int portal_open_session_attempt_locked(bool use_restore_token, bool *out_
         return -1;
     }
 
-    /* 3. ScreenCast.SelectSources (on the same RemoteDesktop session) */
+    /* 3. ScreenCast.SelectSources (on the same RemoteDesktop session;
+     * persist_mode belongs solely on RemoteDesktop.SelectDevices per XDG portal spec) */
     if (next_request_slot_locked(handle_token, sizeof(handle_token), &slot, &resp) != 0) {
         close_session_locked();
         return -1;
@@ -455,12 +456,11 @@ static int portal_open_session_attempt_locked(bool use_restore_token, bool *out_
     r = sd_bus_call_method(g_portal.bus,
                            TR_PORTAL_DEST, TR_PORTAL_PATH, TR_PORTAL_IFACE_SC,
                            "SelectSources", &err, &reply,
-                           "oa{sv}", g_portal.session_handle, 5,
+                           "oa{sv}", g_portal.session_handle, 4,
                            "handle_token", "s", handle_token,
                            "types", "u", (uint32_t)TR_SC_SRC_MONITOR,
                            "multiple", "b", 0,
-                           "cursor_mode", "u", (uint32_t)TR_SC_CURSOR_EMBEDDED,
-                           "persist_mode", "u", (uint32_t)TR_PORTAL_PERSIST_REVOKED);
+                           "cursor_mode", "u", (uint32_t)TR_SC_CURSOR_HIDDEN);
     if (reply) sd_bus_message_unref(reply);
     reply = NULL;
     if (r < 0) {
@@ -550,7 +550,7 @@ static int portal_open_session_attempt_locked(bool use_restore_token, bool *out_
     g_portal.stream_w        = resp.stream_w;
     g_portal.stream_h        = resp.stream_h;
     g_portal.devices         = resp.devices;
-    g_portal.embedded_cursor = true;
+    g_portal.embedded_cursor = false;
     g_portal.active          = true;
 
     fprintf(stderr, "[portal] session ready: node=%u size=%ux%u devices=0x%x\n",
