@@ -1,5 +1,6 @@
 #include "tr_host_internal.h"
 #include "tr_settings.h"
+#include "util/tr_hypr.h"
 #include "wol/tr_wol.h"
 
 #include <fcntl.h>
@@ -73,11 +74,12 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     }
     tr_jb_kv_uint(&jb, "connections", active_count);
     tr_jb_kv_str(&jb, "networkError", host->ts.error);
+    const bool has_hypr = tr_hypr_detect();
     tr_jb_kv_bool(&jb, "launchAtLogin", false);
     tr_jb_kv_bool(&jb, "remoteUnlock", false);
-    tr_jb_kv_bool(&jb, "displayModes", true);
-    tr_jb_kv_bool(&jb, "virtualDisplays", true);
-    tr_jb_kv_bool(&jb, "virtualDisplayDriverInstalled", true);
+    tr_jb_kv_bool(&jb, "displayModes", has_hypr);
+    tr_jb_kv_bool(&jb, "virtualDisplays", has_hypr);
+    tr_jb_kv_bool(&jb, "virtualDisplayDriverInstalled", has_hypr);
 
     tr_jb_kv_arr_begin(&jb, "sessions");
     for (int i = 0; i < TR_MAX_SESSIONS; ++i) {

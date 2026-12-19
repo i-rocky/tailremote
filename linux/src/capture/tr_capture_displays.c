@@ -20,6 +20,15 @@ static int run_hyprctl(const char *const argv[], char **out_buf, size_t *out_len
     return tr_hypr_ctl_run(argv, TR_HYPRCTL_TIMEOUT_MS, TR_HYPRCTL_MAX_BYTES, out_buf, out_len);
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak))
+#endif
+int tr_capture_list_displays_wayland(tr_display_t *out, int max_out) {
+    (void)out;
+    (void)max_out;
+    return -1;
+}
+
 int tr_capture_list_displays(tr_display_t *out, int max_out) {
     if (!out || max_out <= 0) {
         return -1;
@@ -30,7 +39,7 @@ int tr_capture_list_displays(tr_display_t *out, int max_out) {
     size_t json_len = 0;
     if (run_hyprctl(argv, &json, &json_len) != 0 || !json) {
         free(json);
-        return -1;
+        return tr_capture_list_displays_wayland(out, max_out);
     }
 
     tr_jv_t *root = tr_json_parse(json, json_len);
@@ -199,6 +208,9 @@ static bool json_has_dpms_off(const char *json, size_t json_len) {
 }
 
 void tr_capture_wake_dpms(void) {
+    if (!tr_hypr_detect()) {
+        return;
+    }
     const char *argv_mon[] = {"hyprctl", "-j", "monitors", NULL};
     char *json = NULL;
     size_t json_len = 0;

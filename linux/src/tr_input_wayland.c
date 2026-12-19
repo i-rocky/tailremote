@@ -1,4 +1,5 @@
 #include "tr_input_wayland_internal.h"
+#include "portal/tr_portal.h"
 /* Linux evdev mouse button codes (<linux/input-event-codes.h>) */
 enum {
     TR_BTN_LEFT   = 0x110,
@@ -444,6 +445,10 @@ tr_input_t *tr_input_create_for_display(const char *display_id) {
         }
     }
 
+    if (!in->vptr && !in->vkbd && tr_portal_available()) {
+        in->use_portal = true;
+    }
+
     wl_display_roundtrip(in->display);
     return in;
 }
@@ -561,6 +566,11 @@ void tr_input_mouse_move(tr_input_t *in, double norm_x, double norm_y) {
     const uint32_t y = (uint32_t)(norm_y * 65535.0 + 0.5);
 
     pthread_mutex_lock(&in->lock);
+    if (in->use_portal) {
+        tr_portal_notify_pointer_motion_abs(norm_x, norm_y);
+        pthread_mutex_unlock(&in->lock);
+        return;
+    }
     tr_input_sync_events_locked(in, false, false);
     if (in->vptr && in->display) {
         zwlr_virtual_pointer_v1_motion_absolute(in->vptr, tr_input_now_ms(), x, y, 65535u, 65535u);
@@ -581,6 +591,17 @@ void tr_input_mouse_button(tr_input_t *in, uint32_t button_index, bool down) {
     }
 
     pthread_mutex_lock(&in->lock);
+    if (in->use_portal) {
+        const uint32_t bit = 1u << button_index;
+        if (down) {
+            in->held_buttons |= bit;
+        } else {
+            in->held_buttons &= ~bit;
+        }
+        tr_portal_notify_pointer_button((int32_t)code, down ? 1u : 0u);
+        pthread_mutex_unlock(&in->lock);
+        return;
+    }
     tr_input_sync_events_locked(in, false, false);
     if (in->vptr && in->display) {
         const uint32_t bit = 1u << button_index;
@@ -617,6 +638,11 @@ void tr_input_mouse_wheel(tr_input_t *in, double dx, double dy) {
     if (dy >  10000.0) dy =  10000.0;
 
     pthread_mutex_lock(&in->lock);
+    if (in->use_portal) {
+        tr_portal_notify_pointer_axis(dx, dy);
+        pthread_mutex_unlock(&in->lock);
+        return;
+    }
     tr_input_sync_events_locked(in, false, false);
     if (in->vptr && in->display) {
         const uint32_t ts = tr_input_now_ms();
@@ -644,6 +670,37 @@ void tr_input_magnify(tr_input_t *in, tr_magnify_phase_t phase,
     }
 
     pthread_mutex_lock(&in->lock);
+    if (in->use_portal) {
+        if (phase == TR_MAGNIFY_END) {
+            if (in->magnify_synth_ctrl) {
+                if (!tr_input_key_bitset_get(in->pressed_keys, TR_KEY_LEFTCTRL)) {
+                    tr_portal_notify_keyboard_keycode(TR_KEY_LEFTCTRL, 0u);
+                }
+                in->magnify_synth_ctrl = false;
+            }
+            in->magnify_active = false;
+        } else if (phase == TR_MAGNIFY_BEGIN || phase == TR_MAGNIFY_CHANGE) {
+            if (has_pos && isfinite(norm_x) && isfinite(norm_y)) {
+                if (norm_x < 0.0) norm_x = 0.0;
+                if (norm_x > 1.0) norm_x = 1.0;
+                if (norm_y < 0.0) norm_y = 0.0;
+                if (norm_y > 1.0) norm_y = 1.0;
+                tr_portal_notify_pointer_motion_abs(norm_x, norm_y);
+            }
+            in->magnify_active = true;
+            if (!in->magnify_synth_ctrl && !tr_input_key_bitset_get(in->pressed_keys, TR_KEY_LEFTCTRL)) {
+                in->magnify_synth_ctrl = true;
+                tr_portal_notify_keyboard_keycode(TR_KEY_LEFTCTRL, 1u);
+            }
+            if (isfinite(amount) && amount != 0.0) {
+                if (amount < -4.0) amount = -4.0;
+                if (amount >  4.0) amount =  4.0;
+                tr_portal_notify_pointer_axis(0.0, -amount * 100.0);
+            }
+        }
+        pthread_mutex_unlock(&in->lock);
+        return;
+    }
     tr_input_sync_events_locked(in, false, false);
     bool need_flush = false;
 
@@ -695,6 +752,34 @@ void tr_input_release_all(tr_input_t *in) {
     }
 
     pthread_mutex_lock(&in->lock);
+    if (in->use_portal) {
+        if (in->held_buttons != 0) {
+            for (uint32_t idx = 0; idx <= 4u; ++idx) {
+                if (in->held_buttons & (1u << idx)) {
+                    const uint32_t code = dom_button_to_evdev(idx);
+                    if (code != 0) {
+                        tr_portal_notify_pointer_button((int32_t)code, 0u);
+                    }
+                }
+            }
+            in->held_buttons = 0;
+        }
+        if (in->magnify_synth_ctrl) {
+            if (!tr_input_key_bitset_get(in->pressed_keys, TR_KEY_LEFTCTRL)) {
+                tr_portal_notify_keyboard_keycode(TR_KEY_LEFTCTRL, 0u);
+            }
+            in->magnify_synth_ctrl = false;
+        }
+        for (uint32_t keycode = 0; keycode < 256u; ++keycode) {
+            if (tr_input_key_bitset_get(in->pressed_keys, keycode)) {
+                tr_portal_notify_keyboard_keycode((int32_t)keycode, 0u);
+                tr_input_key_bitset_set(in->pressed_keys, keycode, false);
+            }
+        }
+        in->magnify_active = false;
+        pthread_mutex_unlock(&in->lock);
+        return;
+    }
     if (in->display) {
         const uint32_t ts = tr_input_now_ms();
         bool need_flush = false;

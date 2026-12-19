@@ -96,6 +96,7 @@ struct tr_input {
     bool mods_dirty;
     bool magnify_active;
     bool magnify_synth_ctrl;
+    bool use_portal;
     tr_xkb_t xkb;
     tr_input_hypr_t hypr;
 };

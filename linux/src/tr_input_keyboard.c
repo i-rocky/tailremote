@@ -1,5 +1,6 @@
 #include "tr_input_keymap.h"
 #include "tr_input_wayland_internal.h"
+#include "portal/tr_portal.h"
 
 bool tr_input_key_bitset_get(const uint64_t bits[4], uint32_t keycode) {
     if (keycode >= 256) {
@@ -375,6 +376,15 @@ void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods)
     }
 
     pthread_mutex_lock(&in->lock);
+    if (in->use_portal) {
+        if (down && keycode == TR_KEY_LEFTCTRL && in->magnify_synth_ctrl) {
+            in->magnify_synth_ctrl = false;
+        }
+        tr_input_key_bitset_set(in->pressed_keys, keycode, down);
+        tr_portal_notify_keyboard_keycode((int32_t)keycode, down ? 1u : 0u);
+        pthread_mutex_unlock(&in->lock);
+        return;
+    }
     tr_input_sync_events_locked(in, false, true);
     if (in->vkbd && in->display) {
         const uint32_t ts = tr_input_now_ms();

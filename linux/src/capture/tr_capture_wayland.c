@@ -702,3 +702,155 @@ bool tr_capture_open_wayland(tr_capture_t *cap) {
     }
     return true;
 }
+
+typedef struct {
+    struct wl_output *output;
+    tr_display_t      disp;
+    bool              has_mode;
+} wl_list_out_t;
+
+typedef struct {
+    wl_list_out_t items[TR_MAX_OUTPUTS];
+    int           count;
+    int           max_out;
+} wl_list_ctx_t;
+
+static void list_out_geometry(void *data, struct wl_output *o, int32_t x, int32_t y,
+                              int32_t pw, int32_t ph, int32_t subpixel,
+                              const char *make, const char *model, int32_t transform) {
+    (void)o; (void)pw; (void)ph; (void)subpixel; (void)transform;
+    wl_list_out_t *it = (wl_list_out_t *)data;
+    it->disp.x = x;
+    it->disp.y = y;
+    if (!it->disp.name[0]) {
+        if (make && make[0] && model && model[0]) {
+            snprintf(it->disp.name, sizeof(it->disp.name), "%s %s", make, model);
+        } else if (model && model[0]) {
+            snprintf(it->disp.name, sizeof(it->disp.name), "%s", model);
+        }
+    }
+}
+
+static void list_out_mode(void *data, struct wl_output *o, uint32_t flags,
+                          int32_t w, int32_t h, int32_t refresh) {
+    (void)o;
+    wl_list_out_t *it = (wl_list_out_t *)data;
+    if ((flags & WL_OUTPUT_MODE_CURRENT) || !it->has_mode) {
+        it->disp.width = w;
+        it->disp.height = h;
+        it->disp.refresh_hz = refresh > 0 ? (refresh + 500) / 1000 : 60;
+        if (flags & WL_OUTPUT_MODE_CURRENT) {
+            it->has_mode = true;
+        }
+    }
+}
+
+static void list_out_done(void *data, struct wl_output *o) {
+    (void)data; (void)o;
+}
+
+static void list_out_scale(void *data, struct wl_output *o, int32_t factor) {
+    (void)o;
+    wl_list_out_t *it = (wl_list_out_t *)data;
+    if (factor > 0) {
+        it->disp.scale = (float)factor;
+    }
+}
+
+static void list_out_name(void *data, struct wl_output *o, const char *name) {
+    (void)o;
+    wl_list_out_t *it = (wl_list_out_t *)data;
+    if (name && name[0]) {
+        snprintf(it->disp.id, sizeof(it->disp.id), "%s", name);
+    }
+}
+
+static void list_out_description(void *data, struct wl_output *o, const char *desc) {
+    (void)o;
+    wl_list_out_t *it = (wl_list_out_t *)data;
+    if (desc && desc[0]) {
+        snprintf(it->disp.name, sizeof(it->disp.name), "%s", desc);
+    }
+}
+
+static const struct wl_output_listener k_list_out_listener = {
+    .geometry    = list_out_geometry,
+    .mode        = list_out_mode,
+    .done        = list_out_done,
+    .scale       = list_out_scale,
+    .name        = list_out_name,
+    .description = list_out_description,
+};
+
+static void list_reg_global(void *data, struct wl_registry *reg,
+                            uint32_t name, const char *iface, uint32_t version) {
+    wl_list_ctx_t *ctx = (wl_list_ctx_t *)data;
+    if (strcmp(iface, wl_output_interface.name) == 0 &&
+        ctx->count < TR_MAX_OUTPUTS && ctx->count < ctx->max_out) {
+        uint32_t bind_ver = version < 4 ? version : 4;
+        wl_list_out_t *it = &ctx->items[ctx->count++];
+        memset(it, 0, sizeof(*it));
+        it->disp.scale = 1.0f;
+        it->disp.refresh_hz = 60;
+        it->output = (struct wl_output *)wl_registry_bind(reg, name, &wl_output_interface, bind_ver);
+        if (it->output) {
+            wl_output_add_listener(it->output, &k_list_out_listener, it);
+        }
+    }
+}
+
+static void list_reg_remove(void *data, struct wl_registry *reg, uint32_t name) {
+    (void)data; (void)reg; (void)name;
+}
+
+static const struct wl_registry_listener k_list_reg_listener = {
+    .global        = list_reg_global,
+    .global_remove = list_reg_remove,
+};
+
+int tr_capture_list_displays_wayland(tr_display_t *out, int max_out) {
+    if (!out || max_out <= 0) {
+        return -1;
+    }
+    struct wl_display *dpy = wl_display_connect(NULL);
+    if (!dpy) {
+        return -1;
+    }
+    wl_list_ctx_t ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.max_out = max_out;
+
+    struct wl_registry *reg = wl_display_get_registry(dpy);
+    if (!reg) {
+        wl_display_disconnect(dpy);
+        return -1;
+    }
+    wl_registry_add_listener(reg, &k_list_reg_listener, &ctx);
+    wl_display_roundtrip(dpy);
+    wl_display_roundtrip(dpy);
+
+    int written = 0;
+    for (int i = 0; i < ctx.count && written < max_out; ++i) {
+        tr_display_t *d = &ctx.items[i].disp;
+        if (d->width > 0 && d->height > 0) {
+            if (!d->id[0]) {
+                snprintf(d->id, sizeof(d->id), "WL-%d", i + 1);
+            }
+            if (!d->name[0]) {
+                snprintf(d->name, sizeof(d->name), "%s", d->id);
+            }
+            if (d->scale <= 0.0f) {
+                d->scale = 1.0f;
+            }
+            d->primary = (written == 0);
+            out[written++] = *d;
+        }
+        if (ctx.items[i].output) {
+            wl_output_destroy(ctx.items[i].output);
+        }
+    }
+
+    wl_registry_destroy(reg);
+    wl_display_disconnect(dpy);
+    return written;
+}

@@ -4,6 +4,7 @@
 #include "tr_json.h"
 #include "tr_omarchy.h"
 #include "panel/tr_panel.h"
+#include "portal/tr_portal.h"
 #include "tr_settings.h"
 #include "tr_tailscale.h"
 #include "util/tr_hypr.h"
@@ -44,9 +45,18 @@ static bool dir_has_index(const char *dir) {
 }
 
 static void resolve_default_web_dir(char *out, size_t cap) {
+    char user_web[PATH_MAX] = {0};
+    const char *xdg_data = getenv("XDG_DATA_HOME");
+    const char *home = getenv("HOME");
+    if (xdg_data && xdg_data[0]) {
+        snprintf(user_web, sizeof(user_web), "%s/tailremote/web", xdg_data);
+    } else if (home && home[0]) {
+        snprintf(user_web, sizeof(user_web), "%s/.local/share/tailremote/web", home);
+    }
     const char *candidates[] = {
         "web",
         "../web",
+        user_web,
         "/usr/share/tailremote/web",
         "/usr/local/share/tailremote/web",
     };
@@ -286,8 +296,9 @@ static void print_local_diagnostics(void) {
 
     const char *pw_state = probe_pipewire_state();
     bool has_wl_clip = has_executable_in_path("wl-copy") && has_executable_in_path("wl-paste");
-    printf("Subsystems: pipewire=%s, wl-clipboard=%s\n",
-           pw_state, has_wl_clip ? "ok" : "missing");
+    const char *portal_state = tr_portal_available() ? "ok" : "none";
+    printf("Subsystems: pipewire=%s, portal=%s, wl-clipboard=%s\n",
+           pw_state, portal_state, has_wl_clip ? "ok" : "missing");
     printf("Logs:       journalctl --user -u tailremote-host.service -n 50 --no-pager\n");
 }
 

@@ -1,4 +1,5 @@
 #include "tr_host_internal.h"
+#include "portal/tr_portal.h"
 #include "tr_serve_error_log.h"
 #include "tr_settings.h"
 
@@ -696,6 +697,7 @@ void tr_host_stop(tr_host_t *host) {
         tr_capture_remove_headless(host->vdisp.name);
         tr_vdisp_clear(&host->vdisp);
     }
+    tr_portal_shutdown();
 }
 
 void tr_host_destroy(tr_host_t *host) {

@@ -155,3 +155,5 @@ bool tr_capture_open_wayland(tr_capture_t *cap);
 void tr_capture_close_wayland(tr_capture_t *cap);
 void tr_capture_start_frame(tr_capture_t *cap);
 void tr_capture_release_dmabufs(tr_capture_t *cap);
+bool tr_capture_run_portal(tr_capture_t *cap);
+int  tr_capture_list_displays_wayland(tr_display_t *out, int max_out);

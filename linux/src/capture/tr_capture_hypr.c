@@ -122,6 +122,7 @@ static void *capture_thread_main(void *arg) {
     tr_capture_t *cap = (tr_capture_t *)arg;
 
     if (!tr_capture_open_wayland(cap)) {
+        (void)tr_capture_run_portal(cap);
         atomic_store(&cap->active, false);
         tr_capture_release_cursor_hide(cap);
         return NULL;

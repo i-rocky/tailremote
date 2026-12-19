@@ -1,4 +1,5 @@
 #include "tr_host_internal.h"
+#include "portal/tr_portal.h"
 #include "transfer_pacer.h"
 
 #include <stdio.h>
@@ -185,7 +186,9 @@ static void on_rtc_datachannel_open(void *userdata, const char *label) {
     tr_session_t *s = (tr_session_t *)userdata;
     if (!s || !s->rtc || !label) return;
     if (strcmp(label, "input") == 0) {
-        const char *msg = "{\"type\":\"cursor-embedded\",\"embedded\":false}";
+        const char *msg = tr_portal_is_cursor_embedded()
+            ? "{\"type\":\"cursor-embedded\",\"embedded\":true}"
+            : "{\"type\":\"cursor-embedded\",\"embedded\":false}";
         tailrtc_send_datachannel(s->rtc, msg, strlen(msg));
     }
 }
